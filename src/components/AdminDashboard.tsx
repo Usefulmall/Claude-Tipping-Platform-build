@@ -55,7 +55,10 @@ export default function AdminDashboard({ user }: Props) {
       const data = await res.json();
       if (!res.ok) setReminderMsg(data.message || "Could not send reminders.");
       else if (data.noSms > 0) setReminderMsg("The SMS service is not switched on yet (BulkSMS login missing on the server), so nothing was sent.");
-      else setReminderMsg(`Done: ${data.sent} SMS sent, ${data.skipped} not due, ${data.failed} failed.`);
+      else {
+        const why = data.failed > 0 && data.errors?.length ? ` Reason: ${data.errors.join(" | ")}` : "";
+        setReminderMsg(`Done: ${data.sent} SMS sent, ${data.skipped} not due, ${data.failed} failed.${why}`);
+      }
     } catch {
       setReminderMsg("Could not reach the server.");
     } finally {

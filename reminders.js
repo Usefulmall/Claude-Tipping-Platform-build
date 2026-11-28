@@ -86,7 +86,7 @@ export function pickReminder(worker, now = new Date()) {
 //   toInternational(rawPhone): string
 export async function runReminders({ listWorkers, sendSms, markSent, toInternational, now = new Date() }) {
   const workers = await listWorkers();
-  const result = { sent: 0, skipped: 0, failed: 0, noSms: 0 };
+  const result = { sent: 0, skipped: 0, failed: 0, noSms: 0, errors: [] };
 
   for (const worker of workers) {
     const due = pickReminder(worker, now);
@@ -106,6 +106,10 @@ export async function runReminders({ listWorkers, sendSms, markSent, toInternati
     } catch (err) {
       console.error(`[Reminders] Could not send to ${worker.name || worker.id}:`, err.message);
       result.failed++;
+      // Keep the first few different reasons so the Admin page can show them
+      // (the SMS service's own message never contains the login).
+      const reason = String(err.message || err).slice(0, 300);
+      if (result.errors.length < 3 && !result.errors.includes(reason)) result.errors.push(reason);
     }
   }
   return result;
