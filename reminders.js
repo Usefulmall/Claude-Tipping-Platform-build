@@ -44,7 +44,7 @@ function cleanPhone(phone) {
 
 // Which reminder (if any) is due for this worker right now.
 // Returns { kind, marker, message } or null.
-export function pickReminder(worker, now = new Date()) {
+export function pickReminder(worker, now = new Date(), force = false) {
   if (!worker.phone || !worker.createdAt) return null;
 
   const until = activeUntil(worker);
@@ -57,7 +57,7 @@ export function pickReminder(worker, now = new Date()) {
 
   if (msLeft > 0 && msLeft <= PRE_DAYS * DAY_MS) {
     const marker = `pre:${key}`;
-    if (worker.lastReminder === marker) return null;
+    if (!force && worker.lastReminder === marker) return null;
     const lead = worker.paidUntil
       ? `TipMe: your QR code is active until ${shortDate(until)}.`
       : `TipMe: your free month ends on ${shortDate(until)}.`;
@@ -66,7 +66,7 @@ export function pickReminder(worker, now = new Date()) {
 
   if (msLeft <= 0 && -msLeft <= LAPSED_WINDOW_DAYS * DAY_MS) {
     const marker = `lapsed:${key}`;
-    if (worker.lastReminder === marker) return null;
+    if (!force && worker.lastReminder === marker) return null;
     return {
       kind: "lapsed",
       marker,
@@ -77,6 +77,13 @@ export function pickReminder(worker, now = new Date()) {
   return null;
 }
 
+// Pulls { type, subtype } out of BulkSMS's reply (an array of messages).
+function smsStatus(out) {
+  const first = Array.isArray(out) ? out[0] : out;
+  const status = first && first.status;
+  return status && status.type ? { type: String(status.type), subtype: status.subtype ? String(status.subtype) : "" } : null;
+}
+
 // Goes through every worker and sends the reminders that are due.
 // Everything outside the logic is passed in, so this can be tested without
 // a database or a real SMS service.
@@ -84,12 +91,15 @@ export function pickReminder(worker, now = new Date()) {
 //   sendSms(number, text): Promise<{ skipped?: boolean }>
 //   markSent(workerId, marker): Promise<void>
 //   toInternational(rawPhone): string
-export async function runReminders({ listWorkers, sendSms, markSent, toInternational, now = new Date() }) {
+//   force: true sends the reminders that are due even if they were marked as
+//   sent before (used when an earlier message was accepted but never delivered).
+//   It still only reaches workers inside the normal reminder windows.
+export async function runReminders({ listWorkers, sendSms, markSent, toInternational, now = new Date(), force = false }) {
   const workers = await listWorkers();
-  const result = { sent: 0, skipped: 0, failed: 0, noSms: 0, errors: [] };
+  const result = { sent: 0, skipped: 0, failed: 0, noSms: 0, errors: [], statuses: {} };
 
   for (const worker of workers) {
-    const due = pickReminder(worker, now);
+    const due = pickReminder(worker, now, force);
     if (!due) {
       result.skipped++;
       continue;
@@ -101,6 +111,13 @@ export async function runReminders({ listWorkers, sendSms, markSent, toInternati
         result.noSms++;
         continue;
       }
+      // BulkSMS answers with one status per message. A message it already knows
+      // has failed (for example "no route") must not be counted as sent.
+      const status = smsStatus(out);
+      if (status && status.type === "FAILED") {
+        throw new Error(`BulkSMS could not send the message (FAILED${status.subtype ? "." + status.subtype : ""})`);
+      }
+      if (status) result.statuses[status.type] = (result.statuses[status.type] || 0) + 1;
       await markSent(worker.id, due.marker);
       result.sent++;
     } catch (err) {

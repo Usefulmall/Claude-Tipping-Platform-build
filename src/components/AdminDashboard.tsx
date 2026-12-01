@@ -42,22 +42,28 @@ export default function AdminDashboard({ user }: Props) {
   }
 
   // Asks the server to send the reminder SMS messages that are due today.
-  async function sendRemindersNow() {
-    if (!confirm("Send the reminder SMS messages that are due today?")) return;
+  async function sendRemindersNow(force = false) {
+    const question = force
+      ? "Re-send the reminders that are due, EVEN IF they were already sent before? A worker may get the same message twice."
+      : "Send the reminder SMS messages that are due today?";
+    if (!confirm(question)) return;
     setSending(true);
     setReminderMsg("");
     try {
       const token = await auth.currentUser?.getIdToken();
       const res = await fetch("/api/run-reminders", {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ force }),
       });
       const data = await res.json();
       if (!res.ok) setReminderMsg(data.message || "Could not send reminders.");
       else if (data.noSms > 0) setReminderMsg("The SMS service is not switched on yet (BulkSMS login missing on the server), so nothing was sent.");
       else {
         const why = data.failed > 0 && data.errors?.length ? ` Reason: ${data.errors.join(" | ")}` : "";
-        setReminderMsg(`Done: ${data.sent} SMS sent, ${data.skipped} not due, ${data.failed} failed.${why}`);
+        const states = Object.entries(data.statuses || {}).map(([k, n]) => `${k} x${n}`).join(", ");
+        const bulk = states ? ` BulkSMS says: ${states}.` : "";
+        setReminderMsg(`Done: ${data.sent} SMS sent, ${data.skipped} not due, ${data.failed} failed.${bulk}${why}`);
       }
     } catch {
       setReminderMsg("Could not reach the server.");
@@ -117,11 +123,18 @@ export default function AdminDashboard({ user }: Props) {
               Reminder SMS messages go out automatically every day. You can also send today's now.
             </p>
             <button
-              onClick={sendRemindersNow}
+              onClick={() => sendRemindersNow(false)}
               disabled={sending}
               className="text-xs font-semibold bg-green-500 hover:bg-green-600 disabled:opacity-50 text-white px-3 py-1.5 rounded-lg"
             >
               {sending ? "Sending…" : "Send reminders now"}
+            </button>
+            <button
+              onClick={() => sendRemindersNow(true)}
+              disabled={sending}
+              className="w-full text-left text-xs text-gray-500 underline disabled:opacity-50"
+            >
+              Re-send reminders that were already sent (use only if they never arrived)
             </button>
             {reminderMsg && <p className="w-full text-xs text-gray-700">{reminderMsg}</p>}
           </div>
