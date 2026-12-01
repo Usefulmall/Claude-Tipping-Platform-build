@@ -123,7 +123,7 @@ function getDb() {
   return getFirestore(appInstance, config.firestoreDatabaseId);
 }
 
-async function sendDueReminders() {
+async function sendDueReminders(force = false) {
   const db = getDb();
   if (!db) throw new Error("Reminders are not set up: FIREBASE_SERVICE_ACCOUNT is missing.");
   return runReminders({
@@ -131,6 +131,7 @@ async function sendDueReminders() {
     sendSms,
     markSent: (workerId, marker) => db.collection("workers").doc(workerId).update({ lastReminder: marker }),
     toInternational: toInternationalSaNumber,
+    force,
   });
 }
 
@@ -160,8 +161,9 @@ app.post("/api/run-reminders", async (req, res) => {
   }
   if (!(await isAllowedToRun(req))) return res.status(403).json({ message: "Not allowed." });
   try {
-    const result = await sendDueReminders();
-    console.log("[Reminders] Run finished:", JSON.stringify(result));
+    const force = req.body && req.body.force === true;
+    const result = await sendDueReminders(force);
+    console.log(`[Reminders] Run finished${force ? " (forced re-send)" : ""}:`, JSON.stringify(result));
     return res.json(result);
   } catch (err) {
     console.error("[Reminders] Run failed:", err.message);
