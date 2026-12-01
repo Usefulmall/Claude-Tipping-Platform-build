@@ -8,7 +8,7 @@ import fs from "fs";
 import { initializeApp, cert, getApps } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
-import { runReminders, dayKey } from "./reminders.js";
+import { runReminders, dayKey, interpretSmsPortalReply } from "./reminders.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -35,8 +35,56 @@ function getSecret(name) {
   return "";
 }
 
-// ─── BulkSMS helper ───────────────────────────────────────────────────────────
+// ─── SMS sending ──────────────────────────────────────────────────────────────
+// SMSPortal is used when its login (SMSPORTAL_CLIENT_ID and SMSPORTAL_API_SECRET)
+// is saved on Render; otherwise the older BulkSMS login is used.
 function sendSms(toNumber, messageBody) {
+  if (getSecret("SMSPORTAL_CLIENT_ID") && getSecret("SMSPORTAL_API_SECRET")) {
+    return sendViaSmsPortal(toNumber, messageBody);
+  }
+  return sendViaBulkSms(toNumber, messageBody);
+}
+
+function smsConfigured() {
+  return !!((getSecret("SMSPORTAL_CLIENT_ID") && getSecret("SMSPORTAL_API_SECRET")) || getSecret("BULKSMS_USERNAME"));
+}
+
+function sendViaSmsPortal(toNumber, messageBody) {
+  return new Promise((resolve, reject) => {
+    const credentials = Buffer.from(
+      `${getSecret("SMSPORTAL_CLIENT_ID")}:${getSecret("SMSPORTAL_API_SECRET")}`
+    ).toString("base64");
+    const body = JSON.stringify({ Messages: [{ Content: messageBody, Destination: toNumber }] });
+    const req = https.request(
+      {
+        hostname: "rest.smsportal.com", port: 443, path: "/v1/bulkmessages", method: "POST",
+        headers: {
+          Authorization: `Basic ${credentials}`,
+          "Content-Type": "application/json",
+          "Content-Length": Buffer.byteLength(body),
+        },
+      },
+      (res) => {
+        let raw = "";
+        res.on("data", (c) => (raw += c));
+        res.on("end", () => {
+          try {
+            const out = interpretSmsPortalReply(res.statusCode, raw);
+            console.log(`[SMS] SMSPortal accepted the message (credits left: ${out[0].remainingBalance})`);
+            resolve(out);
+          } catch (err) {
+            reject(err);
+          }
+        });
+      }
+    );
+    req.on("error", reject);
+    req.write(body);
+    req.end();
+  });
+}
+
+function sendViaBulkSms(toNumber, messageBody) {
   return new Promise((resolve, reject) => {
     const username = getSecret("BULKSMS_USERNAME");
     const password = getSecret("BULKSMS_PASSWORD");
@@ -196,7 +244,7 @@ function startDailyReminderTimer() {
 
 // ─── Health check ──────────────────────────────────────────────────────────────
 app.get("/api/health", (_req, res) => {
-  res.json({ status: "ok", sms: !!getSecret("BULKSMS_USERNAME"), reminders: !!process.env.FIREBASE_SERVICE_ACCOUNT });
+  res.json({ status: "ok", sms: smsConfigured(), reminders: !!process.env.FIREBASE_SERVICE_ACCOUNT });
 });
 
 // ─── Serve built React frontend ────────────────────────────────────────────────
@@ -208,7 +256,7 @@ app.get("*", (_req, res) => {
 
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`[TipMe] Running on port ${PORT}`);
-  console.log(`[TipMe] SMS: ${getSecret("BULKSMS_USERNAME") ?"✅ configured" : "⚠️  not configured"}`);
+  console.log(`[TipMe] SMS: ${smsConfigured() ? "✅ configured" : "⚠️  not configured"}`);
   console.log(`[TipMe] Reminders: ${process.env.FIREBASE_SERVICE_ACCOUNT ? "✅ configured" : "⚠️  not configured"}`);
   if (process.env.FIREBASE_SERVICE_ACCOUNT) startDailyReminderTimer();
 });
