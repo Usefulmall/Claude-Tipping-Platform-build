@@ -58,11 +58,11 @@ export default function AdminDashboard({ user }: Props) {
       });
       const data = await res.json();
       if (!res.ok) setReminderMsg(data.message || "Could not send reminders.");
-      else if (data.noSms > 0) setReminderMsg("The SMS service is not switched on yet (BulkSMS login missing on the server), so nothing was sent.");
+      else if (data.noSms > 0) setReminderMsg("The SMS service is not switched on yet (the SMS login is missing on the server), so nothing was sent.");
       else {
         const why = data.failed > 0 && data.errors?.length ? ` Reason: ${data.errors.join(" | ")}` : "";
         const states = Object.entries(data.statuses || {}).map(([k, n]) => `${k} x${n}`).join(", ");
-        const bulk = states ? ` BulkSMS says: ${states}.` : "";
+        const bulk = states ? ` SMS provider says: ${states}.` : "";
         setReminderMsg(`Done: ${data.sent} SMS sent, ${data.skipped} not due, ${data.failed} failed.${bulk}${why}`);
       }
     } catch {

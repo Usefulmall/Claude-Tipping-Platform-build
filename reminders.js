@@ -77,6 +77,33 @@ export function pickReminder(worker, now = new Date(), force = false) {
   return null;
 }
 
+// Reads SMSPortal's reply to a send request. SMSPortal answers 200 even when it
+// did not send the message and lists the problems in "ErrorReport", so the
+// body must be checked, not just the HTTP status. Returns the same shape as
+// BulkSMS's reply ([{ status: { type: "ACCEPTED" } }]) or throws with a reason.
+export function interpretSmsPortalReply(statusCode, raw) {
+  if (statusCode < 200 || statusCode >= 300) {
+    throw new Error(`SMSPortal failed (${statusCode}): ${String(raw).slice(0, 300)}`);
+  }
+  let data;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    throw new Error(`SMSPortal gave an unreadable reply: ${String(raw).slice(0, 200)}`);
+  }
+  const count = (v) => (Array.isArray(v) ? v.length : Number(v) || 0);
+  const report = data.ErrorReport || {};
+  const problems = [];
+  if (count(report.NoNetwork)) problems.push("no network found for the number");
+  if (count(report.Duplicates)) problems.push("duplicate message");
+  if (count(report.OptedOuts)) problems.push("the number has opted out");
+  if (count(report.Faults)) problems.push(`faults: ${JSON.stringify(report.Faults).slice(0, 200)}`);
+  if (problems.length || (typeof data.Messages === "number" && data.Messages < 1)) {
+    throw new Error(`SMSPortal did not send the message (${problems.join("; ") || "no message accepted"})`);
+  }
+  return [{ status: { type: "ACCEPTED" }, cost: data.Cost, remainingBalance: data.RemainingBalance }];
+}
+
 // Pulls { type, subtype } out of BulkSMS's reply (an array of messages).
 function smsStatus(out) {
   const first = Array.isArray(out) ? out[0] : out;
