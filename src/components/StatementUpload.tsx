@@ -11,6 +11,8 @@ interface Line {
   workerName?: string;
   months?: number;
   newUntil?: string;
+  currentUntil?: string;
+  alreadyActive?: boolean;
   reason?: string;
 }
 
@@ -107,7 +109,9 @@ export default function StatementUpload() {
 
   async function apply() {
     if (!summary || summary.willExtend === 0) return;
-    if (!confirm(`Extend ${summary.willExtend} worker payment(s) now?`)) return;
+    const active = lines.filter((l) => l.status === "will_extend" && l.alreadyActive).length;
+    const warn = active > 0 ? `\n\n${active} of them are for workers who are already active. Check you did not record those by hand.` : "";
+    if (!confirm(`Extend ${summary.willExtend} worker payment(s) now?${warn}`)) return;
     setBusy(true);
     try {
       const data = await callServer(rows, true);
@@ -153,7 +157,15 @@ export default function StatementUpload() {
               </div>
               {(l.status === "will_extend" || l.status === "applied") && (
                 <p className="mt-1 text-green-700">
-                  {l.workerName}: +{l.months} month{l.months === 1 ? "" : "s"}, active until {l.newUntil ? formatDate(new Date(l.newUntil)) : ""}
+                  {l.workerName}: +{l.months} month{l.months === 1 ? "" : "s"}
+                  {l.currentUntil && l.status === "will_extend" ? `, ${formatDate(new Date(l.currentUntil))} → ` : ", active until "}
+                  {l.newUntil ? formatDate(new Date(l.newUntil)) : ""}
+                </p>
+              )}
+              {l.status === "will_extend" && l.alreadyActive && (
+                <p className="mt-1 text-amber-700">
+                  Already active until {l.currentUntil ? formatDate(new Date(l.currentUntil)) : ""}. If you recorded this
+                  payment by hand with “+ Record one paid month”, do not apply it again.
                 </p>
               )}
               {(l.status === "unmatched" || l.status === "review") && (

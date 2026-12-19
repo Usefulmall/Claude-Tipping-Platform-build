@@ -107,7 +107,8 @@ export function analyseStatement(rows, workers, appliedKeys = new Set(), now = n
     const current = runningEnd.get(worker.id) || activeUntil(worker);
     const newUntil = extendUntil(current, months, now);
     runningEnd.set(worker.id, newUntil);
-    return { ...base, status: "will_extend", workerId: worker.id, workerName: worker.name, months, newUntil: newUntil.toISOString() };
+    return { ...base, status: "will_extend", workerId: worker.id, workerName: worker.name, months,
+      currentUntil: current.toISOString(), alreadyActive: current.getTime() > now.getTime(), newUntil: newUntil.toISOString() };
   });
 }
 
