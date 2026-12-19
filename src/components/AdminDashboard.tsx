@@ -15,6 +15,8 @@ export default function AdminDashboard({ user }: Props) {
   const [tab, setTab] = useState<"workers" | "tips">("workers");
   const [reminderMsg, setReminderMsg] = useState("");
   const [sending, setSending] = useState(false);
+  const [correctingId, setCorrectingId] = useState("");
+  const [correctDate, setCorrectDate] = useState("");
 
   useEffect(() => {
     const unsub1 = onSnapshot(collection(db, "tips"), (snap) => {
@@ -40,6 +42,16 @@ export default function AdminDashboard({ user }: Props) {
   async function extendOneMonth(w: Worker) {
     if (!confirm(`Record one more paid month for ${w.name}?`)) return;
     await updateDoc(doc(db, "workers", w.id), { paidUntil: extendedUntil(w) });
+  }
+
+  // Sets a worker's active-until date by hand, to fix a mistake. The QR code stays
+  // active through the end of the chosen day (South African time).
+  async function saveCorrectedDate(w: Worker) {
+    const until = new Date(`${correctDate}T23:59:59+02:00`);
+    if (!correctDate || Number.isNaN(until.getTime())) return;
+    if (!confirm(`Set ${w.name}'s QR code to be active until ${formatDate(until)}?`)) return;
+    await updateDoc(doc(db, "workers", w.id), { paidUntil: until.toISOString() });
+    setCorrectingId("");
   }
 
   // Asks the server to send the reminder SMS messages that are due today.
@@ -170,12 +182,38 @@ export default function AdminDashboard({ user }: Props) {
                       </p>
                     </div>
                   </div>
-                  <button
-                    onClick={() => extendOneMonth(w)}
-                    className="mt-3 text-xs font-semibold border border-green-300 text-green-700 px-3 py-1.5 rounded-lg hover:bg-green-50"
-                  >
-                    + Record one paid month
-                  </button>
+                  <div className="mt-3 flex flex-wrap items-center gap-3">
+                    <button
+                      onClick={() => extendOneMonth(w)}
+                      className="text-xs font-semibold border border-green-300 text-green-700 px-3 py-1.5 rounded-lg hover:bg-green-50"
+                    >
+                      + Record one paid month
+                    </button>
+                    {correctingId !== w.id && (
+                      <button
+                        onClick={() => {
+                          setCorrectingId(w.id);
+                          setCorrectDate(new Date(activeUntil(w).getTime() + 2 * 60 * 60 * 1000).toISOString().slice(0, 10));
+                        }}
+                        className="text-xs text-gray-500 underline"
+                      >
+                        Correct date
+                      </button>
+                    )}
+                  </div>
+                  {correctingId === w.id && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                      <span className="text-gray-500">Active through:</span>
+                      <input
+                        type="date"
+                        value={correctDate}
+                        onChange={(e) => setCorrectDate(e.target.value)}
+                        className="border border-gray-300 rounded-lg px-2 py-1"
+                      />
+                      <button onClick={() => saveCorrectedDate(w)} className="font-semibold text-green-700 border border-green-300 rounded-lg px-3 py-1 hover:bg-green-50">Set</button>
+                      <button onClick={() => setCorrectingId("")} className="text-gray-500 underline">Cancel</button>
+                    </div>
+                  )}
                 </div>
               );
             })
