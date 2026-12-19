@@ -10,6 +10,7 @@ import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 import { runReminders, dayKey, interpretSmsPortalReply } from "./reminders.js";
 import { processStatement } from "./statement.js";
+import { payoutOverview, markPaid, personalSummary } from "./commissions.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -200,6 +201,20 @@ async function isAdminRequest(req) {
   }
 }
 
+// The signed-in person's id and role, or null.
+async function signedInUser(req) {
+  const header = req.get("authorization") || "";
+  const token = header.startsWith("Bearer ") ? header.slice(7) : "";
+  if (!token || !getAdminApp()) return null;
+  try {
+    const decoded = await getAuth(getAdminApp()).verifyIdToken(token);
+    const snap = await getDb().collection("users").doc(decoded.uid).get();
+    return snap.exists ? { uid: decoded.uid, role: snap.data().role } : null;
+  } catch {
+    return null;
+  }
+}
+
 // A reminder run can be started by a signed-in admin (the button on the Admin
 // page) or by an outside timer that knows CRON_SECRET (optional).
 async function isAllowedToRun(req) {
@@ -248,6 +263,52 @@ app.post("/api/statement", async (req, res) => {
   } catch (err) {
     console.error("[Statement] Failed:", err.message);
     return res.status(500).json({ message: "Could not read the statement." });
+  }
+});
+
+// ─── Referral commission ──────────────────────────────────────────────────────
+// Half of every paid month goes to the employer or marketer who captured the
+// worker. The admin sees everyone's unpaid balance and marks people as paid
+// once the money has gone out by PayShap.
+app.get("/api/commissions", async (req, res) => {
+  if (!getAdminApp()) return res.status(503).json({ message: "Not set up yet (the server is missing its database key)." });
+  if (!(await isAdminRequest(req))) return res.status(403).json({ message: "Not allowed." });
+  try {
+    return res.json(await payoutOverview(getDb()));
+  } catch (err) {
+    console.error("[Commissions] Overview failed:", err.message);
+    return res.status(500).json({ message: "Could not load commissions." });
+  }
+});
+
+app.post("/api/commissions/paid", async (req, res) => {
+  if (!getAdminApp()) return res.status(503).json({ message: "Not set up yet (the server is missing its database key)." });
+  if (!(await isAdminRequest(req))) return res.status(403).json({ message: "Not allowed." });
+  const payouts = req.body && req.body.payouts;
+  if (!Array.isArray(payouts) || payouts.length === 0 || payouts.length > 200 ||
+      !payouts.every((p) => p && typeof p.referrerId === "string" && Number.isFinite(Number(p.amount)))) {
+    return res.status(400).json({ message: "Please send between 1 and 200 payouts." });
+  }
+  try {
+    const result = await markPaid(getDb(), payouts);
+    console.log(`[Commissions] Marked paid:`, JSON.stringify({ batch: result.batchId, paid: result.done.length, skipped: result.skipped.length }));
+    return res.json(result);
+  } catch (err) {
+    console.error("[Commissions] Mark paid failed:", err.message);
+    return res.status(500).json({ message: "Could not mark commissions as paid." });
+  }
+});
+
+// An employer's or marketer's own earnings.
+app.get("/api/my-commissions", async (req, res) => {
+  if (!getAdminApp()) return res.status(503).json({ message: "Not set up yet." });
+  const me = await signedInUser(req);
+  if (!me || (me.role !== "employer" && me.role !== "marketer")) return res.status(403).json({ message: "Not allowed." });
+  try {
+    return res.json(await personalSummary(getDb(), me.uid));
+  } catch (err) {
+    console.error("[Commissions] Personal summary failed:", err.message);
+    return res.status(500).json({ message: "Could not load your earnings." });
   }
 });
 

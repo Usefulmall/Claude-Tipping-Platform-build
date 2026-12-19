@@ -25,8 +25,11 @@ service cloud.firestore {
              data.uid is string &&
              data.email is string &&
              data.name is string &&
-             data.role in ['admin', 'employer', 'worker'] &&
-             data.createdAt is string;
+             data.role in ['admin', 'employer', 'worker', 'marketer'] &&
+             data.createdAt is string &&
+             // Where referral commission is paid (employers and marketers only).
+             (!('payoutPhone' in data) || (data.payoutPhone is string && data.payoutPhone.size() >= 9 && data.payoutPhone.size() <= 20)) &&
+             (!('payoutBank' in data) || (data.payoutBank is string && data.payoutBank.size() >= 2 && data.payoutBank.size() <= 30));
     }
 
     function isValidWorker(data) {
@@ -61,9 +64,9 @@ service cloud.firestore {
     match /users/{userId} {
       // The app only ever reads a person's own account record.
       allow read: if isSignedIn() && request.auth.uid == userId;
-      // Public sign-up can only create employer or worker accounts, never admin.
+      // Public sign-up can only create employer, marketer or worker accounts, never admin.
       allow create: if isSignedIn() && request.auth.uid == userId && isValidUser(incoming()) &&
-                    incoming().role in ['employer', 'worker'];
+                    incoming().role in ['employer', 'worker', 'marketer'];
       allow update: if isSignedIn() && request.auth.uid == userId &&
                     isValidUser(incoming()) &&
                     incoming().uid == existing().uid &&

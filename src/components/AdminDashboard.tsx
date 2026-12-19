@@ -5,6 +5,7 @@ import { auth, db } from "../firebase";
 import { AppUser, Tip, Worker } from "../types";
 import { fullShapId } from "../banks";
 import StatementUpload from "./StatementUpload";
+import CommissionPayouts from "./CommissionPayouts";
 import { activeUntil, extendedUntil, formatDate, inFreeMonth, isActive } from "../subscription";
 
 interface Props { user: AppUser; }
@@ -12,7 +13,7 @@ interface Props { user: AppUser; }
 export default function AdminDashboard({ user }: Props) {
   const [tips, setTips] = useState<Tip[]>([]);
   const [workers, setWorkers] = useState<Worker[]>([]);
-  const [tab, setTab] = useState<"workers" | "tips">("workers");
+  const [tab, setTab] = useState<"workers" | "commissions" | "tips">("workers");
   const [reminderMsg, setReminderMsg] = useState("");
   const [sending, setSending] = useState(false);
   const [correctingId, setCorrectingId] = useState("");
@@ -40,7 +41,7 @@ export default function AdminDashboard({ user }: Props) {
 
   // Records one more paid month for a worker (used until payments are matched automatically).
   async function extendOneMonth(w: Worker) {
-    if (!confirm(`Record one more paid month for ${w.name}?`)) return;
+    if (!confirm(`Record one more paid month for ${w.name}?\n\nNote: this does NOT credit commission to their employer or marketer. For real payments, use the bank statement upload instead.`)) return;
     await updateDoc(doc(db, "workers", w.id), { paidUntil: extendedUntil(w) });
   }
 
@@ -116,7 +117,7 @@ export default function AdminDashboard({ user }: Props) {
       </div>
 
       <div className="flex border-b border-gray-200 mx-4">
-        {(["workers", "tips"] as const).map((t) => (
+        {(["workers", "commissions", "tips"] as const).map((t) => (
           <button
             key={t}
             onClick={() => setTab(t)}
@@ -124,7 +125,7 @@ export default function AdminDashboard({ user }: Props) {
               tab === t ? "border-green-500 text-green-600" : "border-transparent text-gray-500"
             }`}
           >
-            {t === "workers" ? `Workers (${workers.length})` : `Tips (${tips.length})`}
+            {t === "workers" ? `Workers (${workers.length})` : t === "commissions" ? "Commissions" : `Tips (${tips.length})`}
           </button>
         ))}
       </div>
@@ -167,7 +168,7 @@ export default function AdminDashboard({ user }: Props) {
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="font-semibold text-gray-800 text-sm">{w.name}</p>
-                      <p className="text-xs text-gray-500">{w.position} · {w.employerId === "self" ? "Individual" : "Employer-registered"}</p>
+                      <p className="text-xs text-gray-500">{w.position} · {w.employerId === "self" ? "Individual" : "Via employer or marketer"}</p>
                       <p className="text-xs text-gray-500 font-mono break-all mt-1">{fullShapId(w.phone, w.bank)}</p>
                       <p className="text-xs text-gray-400 mt-1">Registered {formatDate(new Date(w.createdAt))}</p>
                     </div>
@@ -220,6 +221,8 @@ export default function AdminDashboard({ user }: Props) {
           )}
         </div>
       )}
+
+      {tab === "commissions" && <CommissionPayouts />}
 
       {tab === "tips" && (
         <>
