@@ -4,6 +4,7 @@ import { collection, doc, onSnapshot, updateDoc } from "firebase/firestore";
 import { auth, db } from "../firebase";
 import { AppUser, Tip, Worker } from "../types";
 import { fullShapId } from "../banks";
+import StatementUpload from "./StatementUpload";
 import { activeUntil, extendedUntil, formatDate, inFreeMonth, isActive } from "../subscription";
 
 interface Props { user: AppUser; }
@@ -138,6 +139,8 @@ export default function AdminDashboard({ user }: Props) {
             </button>
             {reminderMsg && <p className="w-full text-xs text-gray-700">{reminderMsg}</p>}
           </div>
+
+          <StatementUpload />
 
           {workers.length === 0 ? (
             <div className="text-center py-12 text-gray-400">

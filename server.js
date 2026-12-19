@@ -9,6 +9,7 @@ import { initializeApp, cert, getApps } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 import { runReminders, dayKey, interpretSmsPortalReply } from "./reminders.js";
+import { processStatement } from "./statement.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -183,12 +184,8 @@ async function sendDueReminders(force = false) {
   });
 }
 
-// A reminder run can be started by a signed-in TipMe admin (the button on the
-// Admin page) or by an outside timer that knows CRON_SECRET (optional).
-async function isAllowedToRun(req) {
-  const secret = process.env.CRON_SECRET;
-  if (secret && req.get("x-cron-secret") === secret) return true;
-
+// True when the request comes from a signed-in TipMe admin.
+async function isAdminRequest(req) {
   const header = req.get("authorization") || "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : "";
   if (!token) return false;
@@ -201,6 +198,14 @@ async function isAllowedToRun(req) {
   } catch {
     return false;
   }
+}
+
+// A reminder run can be started by a signed-in admin (the button on the Admin
+// page) or by an outside timer that knows CRON_SECRET (optional).
+async function isAllowedToRun(req) {
+  const secret = process.env.CRON_SECRET;
+  if (secret && req.get("x-cron-secret") === secret) return true;
+  return isAdminRequest(req);
 }
 
 app.post("/api/run-reminders", async (req, res) => {
@@ -216,6 +221,33 @@ app.post("/api/run-reminders", async (req, res) => {
   } catch (err) {
     console.error("[Reminders] Run failed:", err.message);
     return res.status(500).json({ message: "Could not send reminders." });
+  }
+});
+
+// ─── Bank statement matching ──────────────────────────────────────────────────
+// The browser sends only the incoming PayShap lines of a statement. Each line
+// that carries a registered worker's cellphone number and a whole number of
+// R20 months extends that worker. A fingerprint of every counted line is kept
+// in the "payments" collection, so the same payment is never counted twice.
+app.post("/api/statement", async (req, res) => {
+  if (!getAdminApp()) {
+    return res.status(503).json({ message: "Not set up yet (the server is missing its database key)." });
+  }
+  if (!(await isAdminRequest(req))) return res.status(403).json({ message: "Not allowed." });
+
+  const rows = req.body && req.body.rows;
+  if (!Array.isArray(rows) || rows.length > 500) {
+    return res.status(400).json({ message: "Please send between 0 and 500 payment lines." });
+  }
+  const apply = req.body.apply === true;
+
+  try {
+    const { results, summary } = await processStatement(getDb(), rows, apply);
+    console.log(`[Statement] ${apply ? "Applied" : "Previewed"}:`, JSON.stringify(summary));
+    return res.json({ results, summary });
+  } catch (err) {
+    console.error("[Statement] Failed:", err.message);
+    return res.status(500).json({ message: "Could not read the statement." });
   }
 });
 
