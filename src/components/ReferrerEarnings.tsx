@@ -1,23 +1,17 @@
 import { useEffect, useState } from "react";
 import { doc, updateDoc } from "firebase/firestore";
-import { auth, db } from "../firebase";
+import { db } from "../firebase";
 import { AppUser } from "../types";
 import { cleanPhone, fullShapId } from "../banks";
 import BankSelect from "./BankSelect";
 import { formatDate } from "../subscription";
-
-interface Summary {
-  minPayout: number;
-  unpaid: number;
-  paid: number;
-  recent: { workerName: string; months: number; amount: number; paymentDate: string; paidAt: string | null }[];
-}
+import { CommissionSummary, fetchCommissionSummary } from "../commissionApi";
 
 // For employers and marketers: their referral link, their commission, and where
 // TipMe should pay it. Half of every paid R20 month of the people they captured
 // is theirs, for as long as those people keep renewing.
 export default function ReferrerEarnings({ user }: { user: AppUser }) {
-  const [summary, setSummary] = useState<Summary | null>(null);
+  const [summary, setSummary] = useState<CommissionSummary | null>(null);
   const [loadError, setLoadError] = useState("");
   const [phone, setPhone] = useState(user.payoutPhone || "");
   const [bank, setBank] = useState(user.payoutBank || "");
@@ -32,17 +26,9 @@ export default function ReferrerEarnings({ user }: { user: AppUser }) {
   )}`;
 
   useEffect(() => {
-    (async () => {
-      try {
-        const token = await auth.currentUser?.getIdToken();
-        const res = await fetch("/api/my-commissions", { headers: { Authorization: `Bearer ${token}` } });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.message || "Could not load your earnings.");
-        setSummary(data);
-      } catch (e) {
-        setLoadError(e instanceof Error ? e.message : "Could not load your earnings.");
-      }
-    })();
+    fetchCommissionSummary()
+      .then(setSummary)
+      .catch((e) => setLoadError(e instanceof Error ? e.message : "Could not load your earnings."));
   }, []);
 
   async function savePayout() {

@@ -120,12 +120,29 @@ export async function markPaid(db, payouts, now = new Date()) {
 }
 
 // A person's own figures (employer or marketer).
-export async function personalSummary(db, uid) {
+export async function personalSummary(db, uid, now = new Date()) {
   const snap = await db.collection("commissions").where("referrerId", "==", uid).get();
   const all = snap.docs.map((d) => d.data()).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
   const sum = (rows) => round2(rows.reduce((t, c) => t + Number(c.amount), 0));
+
+  // Commission earned per calendar month (South African time), last 6 months.
+  const monthKey = (d) => d.toISOString().slice(0, 7);
+  const earned = new Map();
+  for (const c of all) {
+    const k = monthKey(new Date(new Date(c.createdAt).getTime() + 2 * 60 * 60 * 1000));
+    earned.set(k, round2((earned.get(k) || 0) + Number(c.amount)));
+  }
+  const sast = new Date(now.getTime() + 2 * 60 * 60 * 1000);
+  const months = [];
+  for (let i = 5; i >= 0; i--) {
+    const k = monthKey(new Date(Date.UTC(sast.getUTCFullYear(), sast.getUTCMonth() - i, 1)));
+    months.push({ month: k, amount: earned.get(k) || 0 });
+  }
+
   return {
     minPayout: MIN_PAYOUT,
+    months,
+    thisMonth: months[months.length - 1].amount,
     unpaid: sum(all.filter((c) => !c.paidAt)),
     paid: sum(all.filter((c) => c.paidAt)),
     recent: all.slice(0, 30).map((c) => ({

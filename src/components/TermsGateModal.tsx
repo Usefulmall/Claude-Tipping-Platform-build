@@ -22,6 +22,11 @@ export default function TermsGateModal({ onAgree, onCancel }: Props) {
           Service Workers: your first month is free, then the TipMe subscription is
           R20 per month. TipMe takes no fee on tips.
         </p>
+        <p className="text-sm text-gray-600 leading-relaxed mb-3">
+          Employers and Marketers: you earn 50% of the subscription paid by the
+          Service Workers you sign up, paid monthly by PayShap once your balance
+          reaches R50 (section 5 of the Terms).
+        </p>
         <p className="text-sm text-gray-600 leading-relaxed mb-4">
           Please read our full{" "}
           <a
