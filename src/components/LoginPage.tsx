@@ -7,7 +7,7 @@ import { Worker } from "../types";
 import BankSelect from "./BankSelect";
 import WorkerQrPage from "./WorkerQrPage";
 
-interface Props { onBack?: () => void; startMode?: "login" | "register"; }
+interface Props { onBack?: () => void; startMode?: "login" | "register"; referrerId?: string; }
 
 // The username is the person's cellphone number. Firebase wants an email-style
 // login, so the number is turned into a private one that is never shown or used
@@ -33,9 +33,9 @@ function friendlyError(e: any): string {
 
 const field = "w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-green-400";
 
-export default function LoginPage({ onBack, startMode = "register" }: Props) {
+export default function LoginPage({ onBack, startMode = "register", referrerId }: Props) {
   const [mode, setMode] = useState<"login" | "register">(startMode);
-  const [accountType, setAccountType] = useState<"employer" | "individual">("individual");
+  const [accountType, setAccountType] = useState<"employer" | "individual" | "marketer">("individual");
   const [name, setName] = useState("");
   const [position, setPosition] = useState("");
   const [phone, setPhone] = useState("");
@@ -85,13 +85,15 @@ export default function LoginPage({ onBack, startMode = "register" }: Props) {
         uid,
         email: loginEmail(phone),
         name: name.trim(),
-        role: individual ? "worker" : "employer",
+        role: individual ? "worker" : accountType, // "employer" or "marketer"
         createdAt: now,
       });
       if (individual) {
         const worker: Worker = {
           id: uid,
-          employerId: "self", // registered on their own, not through an employer
+          // Signed up through an employer's or marketer's link: they earn the commission.
+          // Otherwise registered on their own.
+          employerId: referrerId || "self",
           name: name.trim(),
           position: position.trim(),
           phone: cleanPhone(phone),
@@ -101,7 +103,7 @@ export default function LoginPage({ onBack, startMode = "register" }: Props) {
         await setDoc(doc(db, "workers", uid), worker);
         setCreated(worker);
       } else {
-        // Reload so the app picks up the new account and opens the employer dashboard.
+        // Reload so the app picks up the new account and opens its dashboard.
         window.location.reload();
       }
     } catch (e: any) {
@@ -139,11 +141,14 @@ export default function LoginPage({ onBack, startMode = "register" }: Props) {
                 <select value={accountType} onChange={(e) => setAccountType(e.target.value as any)} className={field}>
                   <option value="individual">Individual</option>
                   <option value="employer">Employer</option>
+                  <option value="marketer">Marketer</option>
                 </select>
                 <p className="text-xs text-gray-400 mt-1">
                   {individual
                     ? "Individual: I receive tips myself and want my own QR code."
-                    : "Employer: I manage a team and want to register my workers and print their QR codes."}
+                    : accountType === "marketer"
+                      ? "Marketer: I sign up people who receive tips, and I earn half of their monthly subscription."
+                      : "Employer: I manage a team and want to register my workers and print their QR codes."}
                 </p>
               </div>
               <div>

@@ -14,6 +14,8 @@ interface Line {
   currentUntil?: string;
   alreadyActive?: boolean;
   reason?: string;
+  commission?: number;
+  referrerName?: string;
 }
 
 interface Summary { willExtend: number; applied: number; alreadyApplied: number; unmatched: number; review: number; }
@@ -162,6 +164,9 @@ export default function StatementUpload() {
                   {l.newUntil ? formatDate(new Date(l.newUntil)) : ""}
                 </p>
               )}
+              {(l.status === "will_extend" || l.status === "applied") && l.commission ? (
+                <p className="mt-1 text-gray-600">Commission R{l.commission.toFixed(2)} → {l.referrerName || "referrer"}</p>
+              ) : null}
               {l.status === "will_extend" && l.alreadyActive && (
                 <p className="mt-1 text-amber-700">
                   Already active until {l.currentUntil ? formatDate(new Date(l.currentUntil)) : ""}. If you recorded this

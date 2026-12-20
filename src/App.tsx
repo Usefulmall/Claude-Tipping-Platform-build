@@ -13,13 +13,15 @@ import WorkerHome from "./components/WorkerHome";
 import TermsOfUse from "./components/TermsOfUse";
 
 export default function App() {
-  const [user, setUser] = useState<AppUser | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [authMode, setAuthMode] = useState<"login" | "register" | null>(null);
-
   const params = new URLSearchParams(window.location.search);
   const workerIdParam = params.get("worker");
   const onboardParam = params.get("onboard");
+  // A sign-up link from an employer or marketer: /?ref=<their id>
+  const refParam = params.get("ref");
+
+  const [user, setUser] = useState<AppUser | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [authMode, setAuthMode] = useState<"login" | "register" | null>(refParam ? "register" : null);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
@@ -58,7 +60,7 @@ export default function App() {
 
   if (user) {
     if (user.role === "admin") return <AdminDashboard user={user} />;
-    if (user.role === "employer") return <EmployerDashboard user={user} />;
+    if (user.role === "employer" || user.role === "marketer") return <EmployerDashboard user={user} />;
     if (user.role === "worker") return <WorkerHome user={user} />;
     return (
       <div className="flex items-center justify-center min-h-screen">
@@ -70,5 +72,5 @@ export default function App() {
   if (!authMode) {
     return <LandingPage onGetStarted={() => setAuthMode("register")} onSignIn={() => setAuthMode("login")} />;
   }
-  return <LoginPage key={authMode} startMode={authMode} onBack={() => setAuthMode(null)} />;
+  return <LoginPage key={authMode} startMode={authMode} referrerId={refParam || undefined} onBack={() => setAuthMode(null)} />;
 }

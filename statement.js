@@ -14,6 +14,8 @@ import { createHash } from "crypto";
 import { activeUntil, PRICE_RAND, PERIOD_DAYS } from "./reminders.js";
 
 export const MAX_MONTHS = 12;
+// Half of every paid month goes to whoever captured the worker (employer or marketer).
+export const COMMISSION_PER_MONTH = PRICE_RAND / 2;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 // "+27 84 308 8317", "27843088317" and "0843088317" all become "0843088317".
@@ -112,6 +114,20 @@ export function analyseStatement(rows, workers, appliedKeys = new Set(), now = n
   });
 }
 
+
+// Who earns commission for this worker: the employer or marketer who captured
+// them. Workers who registered on their own ("self") earn nobody commission.
+// "read" fetches one document: (ref) => tx.get(ref) inside a transaction,
+// or (ref) => ref.get() outside one.
+async function findReferrer(read, db, worker) {
+  const id = worker && worker.employerId;
+  if (!id || id === "self") return null;
+  const snap = await read(db.collection("users").doc(id));
+  if (!snap.exists) return null;
+  const user = snap.data();
+  return user.role === "employer" || user.role === "marketer" ? { id, name: user.name || "" } : null;
+}
+
 // Reads the workers, works out every line, and (when apply is true) extends the
 // matched workers and stores a fingerprint for each counted payment.
 // "db" is the Firestore admin database (or a stand-in for testing).
@@ -124,6 +140,14 @@ export async function processStatement(db, rows, apply = false, now = new Date()
   const counted = new Set(snaps.filter((s) => s.exists).map((s) => s.id));
   const results = analyseStatement(rows, workers, counted, now);
 
+  // Show who would earn commission on each payment (the preview and the result).
+  const workerById = new Map(workers.map((w) => [w.id, w]));
+  for (const r of results) {
+    if (r.status !== "will_extend") continue;
+    const referrer = await findReferrer((ref) => ref.get(), db, workerById.get(r.workerId));
+    if (referrer) Object.assign(r, { referrerName: referrer.name, commission: r.months * COMMISSION_PER_MONTH });
+  }
+
   if (apply) {
     for (const r of results) {
       if (r.status !== "will_extend") continue;
@@ -133,14 +157,31 @@ export async function processStatement(db, rows, apply = false, now = new Date()
         const [pay, workerSnap] = await Promise.all([tx.get(payRef), tx.get(workerRef)]);
         if (pay.exists) return { status: "already_applied" };
         if (!workerSnap.exists) return { status: "review", reason: "Worker no longer exists" };
+        // All reads first (Firestore requires it), then the writes.
+        const referrer = await findReferrer((ref) => tx.get(ref), db, workerSnap.data());
         const newUntil = extendUntil(activeUntil(workerSnap.data()), r.months, now).toISOString();
         tx.update(workerRef, { paidUntil: newUntil });
+        let commission;
+        if (referrer) {
+          // One commission record per payment: it reuses the payment's fingerprint
+          // as its id, so a payment can never earn commission twice.
+          commission = r.months * COMMISSION_PER_MONTH;
+          tx.set(db.collection("commissions").doc(r.key), {
+            paymentKey: r.key, paymentDate: r.date,
+            referrerId: referrer.id, referrerName: referrer.name,
+            workerId: r.workerId, workerName: r.workerName,
+            months: r.months, amount: commission,
+            createdAt: now.toISOString(), paidAt: null, payoutBatch: null,
+          });
+        }
         tx.set(payRef, {
           date: r.date, description: r.description, amount: r.amount,
           workerId: r.workerId, workerName: r.workerName, months: r.months,
           newUntil, appliedAt: now.toISOString(),
         });
-        return { status: "applied", newUntil };
+        return referrer
+          ? { status: "applied", newUntil, referrerName: referrer.name, commission }
+          : { status: "applied", newUntil };
       });
       Object.assign(r, outcome);
     }

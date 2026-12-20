@@ -5,13 +5,15 @@ import { auth, db } from "../firebase";
 import { AppUser, Worker } from "../types";
 import QrCodeCard from "./QrCodeCard";
 import BankSelect from "./BankSelect";
+import ReferrerEarnings from "./ReferrerEarnings";
+import ReferrerOverview from "./ReferrerOverview";
 import { activeUntil, formatDate, isActive } from "../subscription";
 
 interface Props { user: AppUser; }
 
 export default function EmployerDashboard({ user }: Props) {
   const [workers, setWorkers] = useState<Worker[]>([]);
-  const [tab, setTab] = useState<"workers" | "add">("workers");
+  const [tab, setTab] = useState<"overview" | "workers" | "add" | "earnings">("overview");
 
   const [wName, setWName] = useState("");
   const [wPosition, setWPosition] = useState("");
@@ -69,7 +71,7 @@ export default function EmployerDashboard({ user }: Props) {
             <img src="/tipme-icon.png" alt="TipMe" className="w-6 h-6 object-contain" />
             TipMe
           </h1>
-          <p className="text-xs text-gray-500">{user.name} · Employer</p>
+          <p className="text-xs text-gray-500">{user.name} · {user.role === "marketer" ? "Marketer" : "Employer"}</p>
         </div>
         <button onClick={() => signOut(auth)} className="text-sm text-gray-500 hover:text-red-500 transition">
           Sign out
@@ -77,7 +79,7 @@ export default function EmployerDashboard({ user }: Props) {
       </header>
 
       <div className="flex border-b border-gray-200 mx-4">
-        {(["workers", "add"] as const).map((t) => (
+        {(["overview", "workers", "add", "earnings"] as const).map((t) => (
           <button
             key={t}
             onClick={() => { setTab(t); setFormError(""); setFormSuccess(""); }}
@@ -85,7 +87,7 @@ export default function EmployerDashboard({ user }: Props) {
               tab === t ? "border-green-500 text-green-600" : "border-transparent text-gray-500"
             }`}
           >
-            {t === "add" ? "+ Add Worker" : `Workers (${workers.length})`}
+            {t === "add" ? "+ Add" : t === "earnings" ? "Earnings" : t === "overview" ? "Overview" : `Workers (${workers.length})`}
           </button>
         ))}
       </div>
@@ -120,6 +122,12 @@ export default function EmployerDashboard({ user }: Props) {
             )}
           </div>
         )}
+
+        {tab === "overview" && (
+          <ReferrerOverview user={user} workers={workers} onOpen={(t) => { setTab(t); setFormError(""); setFormSuccess(""); }} />
+        )}
+
+        {tab === "earnings" && <ReferrerEarnings user={user} />}
 
         {tab === "add" && (
           <div className="space-y-4 max-w-md">

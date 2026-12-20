@@ -1,4 +1,4 @@
-export type UserRole = "admin" | "employer" | "worker";
+export type UserRole = "admin" | "employer" | "worker" | "marketer";
 
 export interface AppUser {
   uid: string;
@@ -6,6 +6,10 @@ export interface AppUser {
   name: string;
   role: UserRole;
   createdAt: string;
+  // Where TipMe pays this person's referral commission (employers and marketers).
+  // Together they make the PayShap ShapID, e.g. 0821234567@standardbank.
+  payoutPhone?: string;
+  payoutBank?: string;
 }
 
 export interface Worker {
