@@ -17,6 +17,7 @@ export default function PublicTipView({ workerId }: Props) {
   const [selectedAmount, setSelectedAmount] = useState<number | null>(null);
   const [customAmount, setCustomAmount] = useState("");
   const [copied, setCopied] = useState(false);
+  const [copiedAmount, setCopiedAmount] = useState(false);
   const [sent, setSent] = useState(false);
   const [reporting, setReporting] = useState(false);
 
@@ -45,6 +46,14 @@ export default function PublicTipView({ workerId }: Props) {
     navigator.clipboard.writeText(fullShapId(worker.phone, worker.bank));
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
+  }
+
+  // Banking apps cannot receive an amount from a web page, so the tipper types it
+  // in themselves. Copying it makes that easier (whole rand without decimals).
+  function handleCopyAmount() {
+    navigator.clipboard.writeText(Number.isInteger(finalAmount) ? String(finalAmount) : finalAmount.toFixed(2));
+    setCopiedAmount(true);
+    setTimeout(() => setCopiedAmount(false), 2000);
   }
 
   // The tipper is the one telling us a tip happened — TipMe has no way to
@@ -153,7 +162,7 @@ export default function PublicTipView({ workerId }: Props) {
           <p className="text-sm text-gray-500">{worker.position}</p>
         </div>
 
-        {/* Step 1: pick an amount (for the tipper's own reference) */}
+        {/* Step 1: pick an amount (a reminder for the tipper; it is not sent to the bank) */}
         <p className="text-sm font-medium text-gray-700 mb-2">1. How much would you like to tip?</p>
         <div className="grid grid-cols-5 gap-2 mb-3">
           {TIP_AMOUNTS.map((amt) => (
@@ -172,8 +181,11 @@ export default function PublicTipView({ workerId }: Props) {
         <input type="number" placeholder="Or enter a custom amount (R)"
           value={customAmount} min={1}
           onChange={(e) => { setCustomAmount(e.target.value); setSelectedAmount(null); }}
-          className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-400 mb-5"
+          className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-400 mb-2"
         />
+        <p className="text-xs text-gray-400 mb-5">
+          Your banking app cannot receive the amount from TipMe, so you type it in yourself in step 3.
+        </p>
 
         {/* Step 2: the worker's PayShap number */}
         <p className="text-sm font-medium text-gray-700 mb-2">2. Pay this ShapID via PayShap</p>
@@ -192,12 +204,24 @@ export default function PublicTipView({ workerId }: Props) {
             : <>This is {worker.name}'s own cellphone number, registered with their bank.</>}
         </p>
 
+        {finalAmount >= 1 && (
+          <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 mb-5 flex items-center justify-between gap-3">
+            <span className="text-sm text-amber-900">Amount to enter in your banking app: <span className="font-bold">R{finalAmount.toFixed(2)}</span></span>
+            <button
+              onClick={handleCopyAmount}
+              className="shrink-0 text-xs font-semibold bg-white border border-amber-300 text-amber-800 px-3 py-1.5 rounded-lg hover:bg-amber-100 transition"
+            >
+              {copiedAmount ? "Copied!" : "Copy"}
+            </button>
+          </div>
+        )}
+
         {/* Step 3: instructions */}
         <p className="text-sm font-medium text-gray-700 mb-2">3. In your own banking app</p>
         <ol className="text-sm text-gray-600 space-y-1.5 mb-6 list-decimal list-inside">
           <li>Open your banking app and choose <span className="font-medium">Pay</span> or <span className="font-medium">PayShap</span>.</li>
           <li>Paste the full ShapID above as the recipient, exactly as shown{worker.bank ? <>, including <span className="font-medium">@{correctedBank(worker.bank)}</span></> : ""}. Your app may only accept it with the @ part.</li>
-          <li>Enter{finalAmount >= 1 ? <> <span className="font-medium">R{finalAmount.toFixed(2)}</span></> : " your amount"} and confirm the payment goes to <span className="font-medium">{worker.name}</span>.</li>
+          <li>Type in{finalAmount >= 1 ? <> <span className="font-medium">R{finalAmount.toFixed(2)}</span></> : " your amount"} yourself (it is not filled in for you) and confirm the payment goes to <span className="font-medium">{worker.name}</span>.</li>
         </ol>
 
         <button
