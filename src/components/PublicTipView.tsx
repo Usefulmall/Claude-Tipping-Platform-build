@@ -128,30 +128,34 @@ export default function PublicTipView({ workerId }: Props) {
           <p className="text-sm text-gray-500">{worker.position}</p>
         </div>
 
-        {/* Step 2: the worker's PayShap number */}
-        <p className="text-sm font-medium text-gray-700 mb-2">1. Pay this ShapID via PayShap</p>
-        <div className="bg-green-50 border border-green-100 rounded-xl p-4 mb-2 flex items-center justify-between gap-3">
-          <span className="text-base font-bold text-gray-800 break-all">{fullShapId(worker.phone, worker.bank)}</span>
-          <button
-            onClick={handleCopy}
-            className="shrink-0 text-xs font-semibold bg-white border border-green-300 text-green-700 px-3 py-1.5 rounded-lg hover:bg-green-100 transition"
-          >
-            {copied ? "Copied!" : "Copy"}
-          </button>
-        </div>
+        {/* Step 1: tap once to copy the worker's full ShapID */}
+        <p className="text-sm font-medium text-gray-700 mb-2">1. Tap to copy {worker.name}'s PayShap ID</p>
+        <button
+          onClick={handleCopy}
+          className={`w-full text-left rounded-xl p-4 mb-2 border-2 transition ${
+            copied ? "bg-green-100 border-green-500" : "bg-green-50 border-green-200 hover:border-green-400"
+          }`}
+        >
+          <span className="block text-base font-bold text-gray-800 break-all">{fullShapId(worker.phone, worker.bank)}</span>
+          <span className="block text-xs font-semibold text-green-700 mt-1">
+            {copied ? "✓ Copied. Now open your banking app" : "Tap here to copy"}
+          </span>
+        </button>
         <p className="text-xs text-gray-400 mb-5">
           {worker.bank
-            ? <>This is {worker.name}'s cellphone number at {bankLabel(worker.bank)}. Use it exactly as shown, including the part after the @.</>
+            ? <>This is {worker.name}'s cellphone number at {bankLabel(worker.bank)}. Use it exactly as shown, including <span className="font-medium">@{correctedBank(worker.bank)}</span>.</>
             : <>This is {worker.name}'s own cellphone number, registered with their bank.</>}
         </p>
 
-        {/* Step 3: instructions */}
+        {/* Step 2: the tipper's own banking app */}
         <p className="text-sm font-medium text-gray-700 mb-2">2. In your own banking app</p>
-        <ol className="text-sm text-gray-600 space-y-1.5 mb-6 list-decimal list-inside">
-          <li>Open your banking app and choose <span className="font-medium">Pay</span> or <span className="font-medium">PayShap</span>.</li>
-          <li>Paste the full ShapID above as the recipient, exactly as shown{worker.bank ? <>, including <span className="font-medium">@{correctedBank(worker.bank)}</span></> : ""}. Your app may only accept it with the @ part.</li>
-          <li>Enter the amount you would like to tip, and confirm the payment goes to <span className="font-medium">{worker.name}</span>.</li>
+        <ol className="text-sm text-gray-600 space-y-1.5 mb-3 list-decimal list-inside">
+          <li>Choose <span className="font-medium">Pay</span>, then <span className="font-medium">PayShap</span> (pay to a ShapID).</li>
+          <li><span className="font-medium">Paste</span> the ID you copied, type your tip amount and confirm.</li>
         </ol>
+        <p className="text-xs text-gray-500 bg-gray-50 rounded-lg p-2 mb-6">
+          Tip {worker.name.split(" ")[0]} often? Save them as a recipient in your banking app. Next time it is just two taps, with nothing to paste.
+        </p>
 
         <button
           onClick={handleMarkSent}
