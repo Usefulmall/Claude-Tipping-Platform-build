@@ -7,6 +7,7 @@ import QrCodeCard from "./QrCodeCard";
 import BankSelect from "./BankSelect";
 import ReferrerEarnings from "./ReferrerEarnings";
 import ReferrerOverview from "./ReferrerOverview";
+import { sendQrSms } from "../qrSms";
 import { activeUntil, formatDate, isActive } from "../subscription";
 
 interface Props { user: AppUser; }
@@ -20,6 +21,8 @@ export default function EmployerDashboard({ user }: Props) {
   const [wPhone, setWPhone] = useState("");
   const [wBank, setWBank] = useState("");
   const [adding, setAdding] = useState(false);
+  const [smsOnAdd, setSmsOnAdd] = useState(true);
+  const [smsNote, setSmsNote] = useState<Record<string, string>>({}); // per-worker result of "SMS QR link"
   const [formError, setFormError] = useState("");
   const [formSuccess, setFormSuccess] = useState("");
 
@@ -50,7 +53,16 @@ export default function EmployerDashboard({ user }: Props) {
         bank: wBank,
         createdAt: new Date().toISOString(),
       });
-      setFormSuccess(`${wName} has been added!`);
+      let smsResult = "";
+      if (smsOnAdd) {
+        try {
+          await sendQrSms(workerId);
+          smsResult = " An SMS with their QR code link has been sent.";
+        } catch (e: any) {
+          smsResult = ` They were added, but the SMS could not be sent: ${e.message}`;
+        }
+      }
+      setFormSuccess(`${wName} has been added!${smsResult}`);
       setWName(""); setWPosition(""); setWPhone(""); setWBank("");
       setTab("workers");
     } catch (e: any) {
@@ -110,6 +122,18 @@ export default function EmployerDashboard({ user }: Props) {
                     </p>
                     <button
                       onClick={async () => {
+                        if (!confirm(`SMS ${w.name} a link to their QR code?`)) return;
+                        setSmsNote((n) => ({ ...n, [w.id]: "Sending…" }));
+                        try { await sendQrSms(w.id); setSmsNote((n) => ({ ...n, [w.id]: "SMS sent" })); }
+                        catch (e: any) { setSmsNote((n) => ({ ...n, [w.id]: e.message })); }
+                      }}
+                      className="mt-1 w-full text-xs text-green-700 border border-green-300 rounded-lg py-1 hover:bg-green-50"
+                    >
+                      SMS QR link
+                    </button>
+                    {smsNote[w.id] && <p className="mt-1 text-center text-xs text-gray-500">{smsNote[w.id]}</p>}
+                    <button
+                      onClick={async () => {
                         if (confirm(`Remove ${w.name}?`)) await deleteDoc(doc(db, "workers", w.id));
                       }}
                       className="absolute top-2 right-2 text-xs text-red-400 hover:text-red-600"
@@ -156,6 +180,11 @@ export default function EmployerDashboard({ user }: Props) {
               </p>
             </div>
             <BankSelect value={wBank} onChange={setWBank} phone={wPhone} audience="employer" />
+
+            <label className="flex items-start gap-2 text-sm text-gray-600">
+              <input type="checkbox" checked={smsOnAdd} onChange={(e) => setSmsOnAdd(e.target.checked)} className="mt-1" />
+              <span>SMS the worker a link to their QR code (uses one SMS credit)</span>
+            </label>
 
             <button onClick={handleAddWorker} disabled={adding}
               className="w-full bg-green-500 hover:bg-green-600 disabled:opacity-50 text-white font-bold py-3 rounded-xl transition">

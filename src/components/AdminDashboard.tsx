@@ -6,6 +6,7 @@ import { AppUser, Tip, Worker } from "../types";
 import { fullShapId } from "../banks";
 import StatementUpload from "./StatementUpload";
 import CommissionPayouts from "./CommissionPayouts";
+import { sendQrSms } from "../qrSms";
 import { activeUntil, extendedUntil, formatDate, inFreeMonth, isActive } from "../subscription";
 
 interface Props { user: AppUser; }
@@ -189,6 +190,16 @@ export default function AdminDashboard({ user }: Props) {
                       className="text-xs font-semibold border border-green-300 text-green-700 px-3 py-1.5 rounded-lg hover:bg-green-50"
                     >
                       + Record one paid month
+                    </button>
+                    <button
+                      onClick={async () => {
+                        if (!confirm(`SMS ${w.name} a link to their QR code?`)) return;
+                        try { await sendQrSms(w.id); alert("SMS sent."); }
+                        catch (e: any) { alert(e.message); }
+                      }}
+                      className="text-xs font-semibold border border-green-300 text-green-700 px-3 py-1.5 rounded-lg hover:bg-green-50"
+                    >
+                      SMS QR link
                     </button>
                     {correctingId !== w.id && (
                       <button

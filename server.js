@@ -266,6 +266,61 @@ app.post("/api/statement", async (req, res) => {
   }
 });
 
+// ─── POST /api/send-qr-sms ───────────────────────────────────────────────────
+// SMSes a worker the link to their own QR code page (an SMS cannot carry a
+// picture). Allowed for an admin, the employer or marketer who captured the
+// worker, or the worker themselves. Each worker can be sent one every 10
+// minutes, which protects the SMS credits from double taps and misuse.
+const QR_SMS_COOLDOWN_MS = 10 * 60 * 1000;
+
+// Plain letters only, so the SMS stays in the cheap single-part character set.
+function plainFirstName(name) {
+  const first = String(name || "").trim().split(/\s+/)[0] || "";
+  return first.normalize("NFD").replace(/[^A-Za-z' -]/g, "").slice(0, 20);
+}
+
+function qrSmsText(worker, baseUrl) {
+  const first = plainFirstName(worker.name);
+  return `TipMe: Hi${first ? " " + first : ""}, your QR code is ready. Open it here to view, save or print it: ${baseUrl}/?qr=${worker.id}`;
+}
+
+app.post("/api/send-qr-sms", async (req, res) => {
+  if (!getAdminApp()) return res.status(503).json({ message: "Not set up yet (the server is missing its database key)." });
+  if (!smsConfigured()) return res.status(503).json({ message: "SMS is not set up on the server yet." });
+  const me = await signedInUser(req);
+  if (!me) return res.status(403).json({ message: "Not allowed." });
+  const workerId = req.body && req.body.workerId;
+  if (typeof workerId !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(workerId)) {
+    return res.status(400).json({ message: "Missing worker." });
+  }
+  try {
+    const db = getDb();
+    const snap = await db.collection("workers").doc(workerId).get();
+    if (!snap.exists) return res.status(404).json({ message: "Worker not found." });
+    const worker = snap.data();
+    if (!(me.role === "admin" || me.uid === worker.employerId || me.uid === worker.id)) {
+      return res.status(403).json({ message: "Not allowed." });
+    }
+    const logRef = db.collection("smsLog").doc(`qr_${workerId}`);
+    const log = await logRef.get();
+    if (log.exists && Date.now() - new Date(log.data().lastSentAt).getTime() < QR_SMS_COOLDOWN_MS) {
+      return res.status(429).json({ message: "A QR link was sent to this number a few minutes ago. Please wait 10 minutes before sending another." });
+    }
+    const baseUrl = process.env.PUBLIC_BASE_URL || "https://tipme.africa";
+    await sendSms(toInternationalSaNumber(worker.phone), qrSmsText(worker, baseUrl));
+    await logRef.set({
+      lastSentAt: new Date().toISOString(),
+      lastSentBy: me.uid,
+      count: ((log.exists && log.data().count) || 0) + 1,
+    });
+    console.log(`[SMS] QR link sent for worker ${workerId} by ${me.role}`);
+    return res.json({ status: true });
+  } catch (err) {
+    console.error("[SMS] QR link failed:", err.message);
+    return res.status(502).json({ message: "The SMS could not be sent. Please try again later." });
+  }
+});
+
 // ─── Referral commission ──────────────────────────────────────────────────────
 // Half of every paid month goes to the employer or marketer who captured the
 // worker. The admin sees everyone's unpaid balance and marks people as paid

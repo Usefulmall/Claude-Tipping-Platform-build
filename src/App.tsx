@@ -6,6 +6,7 @@ import { AppUser } from "./types";
 import AdminDashboard from "./components/AdminDashboard";
 import EmployerDashboard from "./components/EmployerDashboard";
 import PublicTipView from "./components/PublicTipView";
+import PublicQrView from "./components/PublicQrView";
 import PublicWorkerOnboard from "./components/PublicWorkerOnboard";
 import LoginPage from "./components/LoginPage";
 import LandingPage from "./components/LandingPage";
@@ -16,6 +17,8 @@ export default function App() {
   const params = new URLSearchParams(window.location.search);
   const workerIdParam = params.get("worker");
   const onboardParam = params.get("onboard");
+  // The link in the SMS we send a worker: shows their own QR code.
+  const qrParam = params.get("qr");
   // A sign-up link from an employer or marketer: /?ref=<their id>
   const refParam = params.get("ref");
 
@@ -56,6 +59,7 @@ export default function App() {
   }
 
   if (workerIdParam) return <PublicTipView workerId={workerIdParam} />;
+  if (qrParam) return <PublicQrView workerId={qrParam} />;
   if (onboardParam) return <PublicWorkerOnboard employerId={onboardParam} />;
 
   if (user) {

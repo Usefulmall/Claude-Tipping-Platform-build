@@ -8,7 +8,7 @@ import {
 } from "../subscription";
 
 // Shows whether the QR code is switched on, and how to pay the R20 to keep it on.
-function SubscriptionBanner({ worker }: { worker: Worker }) {
+export function SubscriptionBanner({ worker }: { worker: Worker }) {
   const active = isActive(worker);
   const until = formatDate(activeUntil(worker));
   return (
