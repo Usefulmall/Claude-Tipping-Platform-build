@@ -7,7 +7,3 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
-      - key: PAYSTACK_SECRET_KEY
-        sync: false
-      - key: VITE_PAYSTACK_PUBLIC_KEY
-        sync: false

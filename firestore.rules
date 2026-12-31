@@ -86,27 +86,42 @@ service cloud.firestore {
                   (isAdmin() || resource.data.employerId == request.auth.uid);
       // A new worker can never arrive with a subscription date or reminder
       // marker already filled in: they start in the free first month.
-      allow create: if isValidWorker(incoming()) &&
+      // Only a signed-in person can add a worker, and only as themselves: an
+      // employer or marketer adding their own worker, a person registering their
+      // own worker record (the record id is their account id), or an admin.
+      allow create: if isSignedIn() &&
+                    isValidWorker(incoming()) &&
                     !('paidUntil' in incoming()) &&
-                    !('lastReminder' in incoming());
+                    !('lastReminder' in incoming()) &&
+                    (isAdmin() ||
+                      request.auth.uid == incoming().employerId ||
+                      request.auth.uid == incoming().id);
       // Only an admin (or the server) may change the subscription fields, so a
       // worker cannot extend their own QR code.
+      // Only the worker themselves, the employer or marketer who added them, or
+      // an admin may change or remove a worker. (Otherwise any signed-in person
+      // could change someone's phone number and divert their tips.)
       allow update: if isSignedIn() &&
                     isValidWorker(incoming()) &&
                     incoming().id == existing().id &&
                     incoming().employerId == existing().employerId &&
                     incoming().createdAt == existing().createdAt &&
                     (isAdmin() ||
-                      (incoming().get('paidUntil', null) == existing().get('paidUntil', null) &&
+                      ((request.auth.uid == existing().employerId || request.auth.uid == existing().id) &&
+                       incoming().get('paidUntil', null) == existing().get('paidUntil', null) &&
                        incoming().get('lastReminder', null) == existing().get('lastReminder', null)));
-      allow delete: if isSignedIn();
+      allow delete: if isSignedIn() &&
+                    (isAdmin() ||
+                      request.auth.uid == existing().employerId ||
+                      request.auth.uid == existing().id);
     }
 
     // ─── Tips ─────────────────────────────────────────────────────────────────
-    // Self-reported only: written once by the tipper, never updated afterwards.
+    // The tip page no longer writes tips (the amount is typed in the tipper's own
+    // banking app), so only old test records remain; only an admin can see them.
     match /tips/{tipId} {
-      allow read: if true;
-      allow create: if isValidTip(incoming());
+      allow read: if isAdmin();
+      allow create: if false;
       allow update: if false;
       allow delete: if false;
     }
