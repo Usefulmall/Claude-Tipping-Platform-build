@@ -52,7 +52,7 @@ export default function PublicTipView({ workerId }: Props) {
       await fetch("/api/notify-tip", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone: worker.phone, workerName: worker.name }),
+        body: JSON.stringify({ workerId: worker.id }),
       });
     } catch {
       // The SMS is a courtesy notification, not something to block on.

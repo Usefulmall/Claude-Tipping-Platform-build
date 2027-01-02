@@ -8,7 +8,8 @@ import fs from "fs";
 import { initializeApp, cert, getApps } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
-import { runReminders, dayKey, interpretSmsPortalReply } from "./reminders.js";
+import { runReminders, dayKey, interpretSmsPortalReply, activeUntil } from "./reminders.js";
+import { claimTipSms } from "./smslimits.js";
 import { processStatement } from "./statement.js";
 import { payoutOverview, markPaid, personalSummary } from "./commissions.js";
 
@@ -19,7 +20,15 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: "1mb" }));
+
+// A few standard browser protections.
+app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("X-Frame-Options", "SAMEORIGIN");
+  next();
+});
 
 // ─── Secrets ──────────────────────────────────────────────────────────────────
 // A secret can be saved on Render either as an environment variable or as a
@@ -128,21 +137,30 @@ function toInternationalSaNumber(raw) {
 // ─── POST /api/notify-tip ──────────────────────────────────────────────────────
 // Called by the tip page when a tipper taps "I've sent the tip". TipMe never
 // sees the actual PayShap payment, so this is a courtesy SMS based on the
-// tipper's own self-report — not a confirmed-payment notification. The server
-// handles the call because the BulkSMS credentials must stay off the client.
+// tipper's own self-report - not a confirmed-payment notification.
+// The page is public, so the server only accepts a worker id, looks the worker
+// up itself, sends to that worker's own saved number, and applies limits
+// (see smslimits.js). It always answers 200 so the tipper never sees an error.
 app.post("/api/notify-tip", async (req, res) => {
-  const { phone, workerName, amount } = req.body || {};
-  if (!phone) return res.status(400).json({ status: false, message: "Missing phone" });
+  const workerId = req.body && req.body.workerId;
+  if (typeof workerId !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(workerId)) {
+    return res.status(400).json({ status: false, message: "Missing worker" });
+  }
+  if (!getAdminApp() || !smsConfigured()) return res.json({ status: false });
 
   try {
-    const amountText = amount > 0 ? `R${Number(amount).toFixed(2)}` : "a tip";
-    const message = `TipMe: Someone reported sending you ${amountText} via PayShap. Check your banking app to confirm it's arrived. - TipMe Platform`;
-    await sendSms(toInternationalSaNumber(phone), message);
+    const db = getDb();
+    const snap = await db.collection("workers").doc(workerId).get();
+    if (!snap.exists) return res.json({ status: false });
+    const worker = snap.data();
+    if (activeUntil(worker).getTime() <= Date.now()) return res.json({ status: false }); // QR switched off
+    if (!(await claimTipSms(db, workerId))) return res.json({ status: false }); // limit reached
+
+    const message = "TipMe: Someone reported sending you a tip via PayShap. Check your banking app to confirm it's arrived. - TipMe Platform";
+    await sendSms(toInternationalSaNumber(worker.phone), message);
     return res.json({ status: true });
   } catch (err) {
-    console.error(`[SMS] Could not notify worker ${workerName || ""}:`, err.message);
-    // Notification failure shouldn't surface as an error to the tipper — they've
-    // done their part. Still respond 200 so the frontend doesn't show an error.
+    console.error(`[SMS] Could not notify worker ${workerId}:`, err.message);
     return res.json({ status: false });
   }
 });
